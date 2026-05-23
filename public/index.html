@@ -1,0 +1,1067 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>房间创建流程发起</title>
+<style>
+  :root {
+    --bg: #0f0f0f; --surface: #1a1a1a; --surface2: #242424; --border: #333;
+    --text: #e0e0e0; --text-dim: #888; --accent: #4fc3f7; --accent2: #81c784;
+    --error: #ef5350; --warn: #ffa726;
+    --mono: 'Cascadia Code','JetBrains Mono','Fira Code',Consolas,monospace;
+    --sans: -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:var(--sans); background:var(--bg); color:var(--text); min-height:100vh; padding:16px 20px; }
+
+  h1 { font-size:20px; font-weight:600; margin-bottom:2px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  h1 .status { font-size:12px; padding:2px 8px; border-radius:10px; }
+  h1 .status.ok { background:#1b5e20; color:#81c784; }
+  h1 .status.err { background:#b71c1c; color:#ef5350; }
+  h1 .status.wait { background:#e65100; color:#ffa726; }
+  .subtitle { color:var(--text-dim); font-size:13px; margin-bottom:12px; }
+
+  /* Grid */
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px; }
+  .full { grid-column:1/-1; }
+
+  /* Inputs */
+  label { display:block; font-size:11px; color:var(--text-dim); margin-bottom:3px; text-transform:uppercase; letter-spacing:.5px; }
+  input,textarea,select {
+    width:100%; background:var(--surface2); border:1px solid var(--border); border-radius:6px;
+    color:var(--text); font-family:var(--mono); font-size:13px; padding:7px 10px; outline:none; transition:border-color .2s;
+  }
+  input:focus,textarea:focus { border-color:var(--accent); }
+  textarea { resize:vertical; }
+
+  /* Buttons */
+  .btn {
+    display:inline-flex; align-items:center; justify-content:center; gap:6px;
+    padding:7px 18px; border:none; border-radius:6px; font-size:13px; font-weight:500; cursor:pointer; transition:all .15s;
+  }
+  .btn:active { transform:scale(.97); }
+  .btn-primary { background:var(--accent); color:#000; }
+  .btn-primary:hover { background:#29b6f6; }
+  .btn-primary:disabled { background:#37474f; color:#607d8b; cursor:not-allowed; }
+  .btn-secondary { background:var(--surface2); color:var(--text); border:1px solid var(--border); }
+  .btn-secondary:hover { background:#2a2a2a; }
+  .btn-send { background:var(--accent2); color:#000; }
+  .btn-send:hover { background:#66bb6a; }
+  .btn-send:disabled { background:#37474f; color:#607d8b; cursor:not-allowed; }
+  .btn-bdms { background:#7c4dff; color:#fff; }
+  .btn-bdms:hover { background:#b388ff; color:#000; }
+  .btn-bdms:disabled { background:#37474f; color:#607d8b; cursor:not-allowed; }
+  .btn-sm { padding:3px 10px; font-size:11px; border-radius:4px; }
+  .btn-del { background:#b71c1c; color:#fff; }
+  .btn-del:hover { background:#c62828; }
+  .actions { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+
+  /* Result boxes */
+  .result-box {
+    background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:10px;
+    overflow:auto; max-height:300px; font-family:var(--mono); font-size:12px;
+    white-space:pre-wrap; word-break:break-all;
+  }
+  .result-box.error { border-color:var(--error); color:var(--error); }
+  .result-box.success { border-color:var(--accent2); }
+
+  .section-title {
+    font-size:12px; font-weight:600; color:var(--accent); margin-bottom:6px;
+    display:flex; align-items:center; gap:6px;
+  }
+  .badge { font-size:10px; padding:1px 6px; border-radius:8px; background:var(--surface2); color:var(--text-dim); margin-left:6px; }
+
+  /* Params table */
+  .params-table { width:100%; border-collapse:collapse; font-size:12px; font-family:var(--mono); }
+  .params-table th { text-align:left; padding:4px 6px; color:var(--text-dim); border-bottom:1px solid var(--border); font-weight:500; }
+  .params-table td { padding:2px 4px; border-bottom:1px solid #222; }
+  .params-table input { padding:3px 6px; font-size:12px; border-radius:4px; }
+  .params-table .chk { width:20px; text-align:center; }
+  .params-table .chk input { width:auto; }
+  .params-table .p-name { width:30%; }
+  .params-table .p-val { width:60%; }
+
+  /* Header rows */
+  .header-row {
+    display:flex; justify-content:space-between; align-items:center; padding:5px 0;
+    border-bottom:1px solid #222; font-family:var(--mono); font-size:12px;
+  }
+  .header-row .hk { color:var(--accent); min-width:240px; word-break:break-all; }
+  .header-row .hv { color:var(--text); flex:1; margin-left:10px; word-break:break-all; }
+  .header-row .hv button { background:none; border:none; color:var(--accent); cursor:pointer; font-size:11px; margin-left:4px; }
+
+  /* Tabs */
+  .tabs { display:flex; gap:0; margin-bottom:8px; }
+  .tab {
+    padding:5px 14px; background:var(--surface2); border:1px solid var(--border);
+    color:var(--text-dim); cursor:pointer; font-size:12px; transition:all .2s;
+  }
+  .tab:first-child { border-radius:6px 0 0 6px; }
+  .tab:last-child { border-radius:0 6px 6px 0; }
+  .tab.active { background:var(--accent); color:#000; font-weight:600; }
+
+  /* Log */
+  .log-area {
+    background:#0a0a0a; border:1px solid var(--border); border-radius:6px; padding:6px;
+    max-height:180px; overflow-y:auto; font-family:var(--mono); font-size:11px; color:var(--text-dim); margin-top:10px;
+  }
+  .log-area .log-entry { padding:1px 0; }
+  .log-area .log-entry.error { color:var(--error); }
+  .log-area .log-entry.success { color:var(--accent2); }
+  .log-area .log-entry.warn { color:var(--warn); }
+
+  /* Collapsible */
+  details { border:1px solid var(--border); border-radius:6px; padding:8px; background:var(--surface); }
+  details summary { cursor:pointer; font-size:13px; color:var(--accent); user-select:none; }
+  details[open] summary { margin-bottom:8px; }
+
+  #response-body { max-height:400px; }
+
+  /* bdms SDK status */
+  .sdk-status-bar {
+    display:flex; align-items:center; gap:10px; padding:6px 12px;
+    background:var(--surface); border:1px solid var(--border); border-radius:6px;
+    margin-bottom:12px; font-size:12px;
+  }
+  .sdk-dot { width:8px; height:8px; border-radius:50%; }
+  .sdk-dot.green { background:#4caf50; }
+  .sdk-dot.red { background:#f44336; }
+  .sdk-dot.yellow { background:#ff9800; }
+</style>
+</head>
+<body>
+
+<h1>
+  房间创建流程发起
+  <span id="initStatus" class="status wait">检查中...</span>
+</h1>
+<p class="subtitle">直播间创建请求工具</p>
+
+<!-- bdms SDK 状态（隐藏） -->
+<div class="sdk-status-bar" style="display:none">
+  <span class="sdk-dot yellow" id="sdkDot"></span>
+  <span>bdms SDK: <strong id="sdkStatusText">未加载</strong></span>
+  <button type="button" class="btn btn-sm btn-bdms" id="btnLoadSdk" style="display:none">加载 bdms SDK</button>
+  <span style="color:var(--text-dim); margin-left:8px;">版本: <span id="bdmsVersionText">-</span></span>
+</div>
+
+<!-- cURL 导入 -->
+<details id="curlImportDetails" style="margin-bottom:12px;">
+  <summary>📥 导入 cURL 命令</summary>
+  <div style="margin-top:6px; display:flex; gap:8px; align-items:flex-start;">
+    <textarea id="curlInput" rows="4" placeholder="粘贴完整 cURL 命令，自动解析 URL 参数 / Cookie / Headers / Body" style="flex:1; min-height:60px;"></textarea>
+    <button type="button" class="btn btn-primary" id="btnImportCurl" style="white-space:nowrap; align-self:stretch;">解析导入</button>
+  </div>
+</details>
+
+<!-- URL 参数编辑 -->
+<div class="full" style="margin-bottom:12px;">
+  <div class="section-title" style="margin-bottom:6px;">
+    URL Query 参数
+    <button type="button" class="btn btn-sm btn-secondary" id="btnAddParam">+ 添加</button>
+    <button type="button" class="btn btn-sm btn-secondary" id="btnRemoveChecked">删除勾选</button>
+  </div>
+  <div style="overflow-x:auto;">
+    <table class="params-table" id="paramsTable">
+      <thead><tr>
+        <th class="chk"><input type="checkbox" id="checkAll" /></th>
+        <th class="p-name">参数名</th>
+        <th class="p-val">参数值</th>
+      </tr></thead>
+      <tbody id="paramsBody"></tbody>
+    </table>
+  </div>
+  <input type="hidden" id="baseUrlInput" value="https://webcast-normal.amemv.com/webcast/room/create/" />
+</div>
+
+<!-- Cookie & Method & Body -->
+<div class="grid">
+  <div class="full">
+    <label>Cookie</label>
+    <textarea id="cookieInput" rows="3" placeholder="sessionid=xxx; sessionid_ss=xxx; ..."></textarea>
+  </div>
+  <div>
+    <label>请求方法</label>
+    <select id="methodSelect"><option value="GET">GET</option><option value="POST" selected>POST</option></select>
+  </div>
+  <div>
+    <label>Content-Type</label>
+    <input type="text" id="contentType" value="application/x-www-form-urlencoded; charset=UTF-8" />
+  </div>
+  <div class="full">
+    <label>POST Body</label>
+    <textarea id="postBody" rows="4" placeholder="key1=value1&key2=value2"></textarea>
+  </div>
+</div>
+
+<!-- 操作按钮 -->
+<div class="actions">
+  <button type="button" class="btn btn-bdms" id="btnBdmsSign" disabled style="display:none">🔐 bdms 签名 (a_bogus)</button>
+  <button type="button" class="btn btn-primary" id="btnSign" disabled style="display:none">🛡️ bdticket 签名 (guard)</button>
+  <button type="button" class="btn btn-send" id="btnSend" disabled>📤 发送签名请求</button>
+  <button type="button" class="btn btn-secondary" id="btnCopyCurl">📋 复制 cURL</button>
+  <button type="button" class="btn btn-secondary" id="btnClear">🗑️ 清空</button>
+</div>
+
+<!-- 结果区域 -->
+<div class="grid">
+  <div style="display:none">
+    <div class="section-title">a_bogus 签名结果 <span id="signTime" class="badge"></span></div>
+    <div id="abogusResult" class="result-box">等待 bdms 签名...</div>
+  </div>
+  <div style="display:none">
+    <div class="section-title">bdticket Guard Headers</div>
+    <div id="signResult" class="result-box">等待 bdticket 签名...</div>
+  </div>
+  <div style="display:none">
+    <div class="section-title">bd-ticket-guard 解码</div>
+    <div id="guardDecoded" class="result-box">等待签名...</div>
+  </div>
+  <div class="full" id="responseSection" style="display:none;">
+    <div id="rtmpInfoSection" style="display:none; margin-bottom:12px;">
+      <div class="section-title" style="color:var(--accent2);">RTMP 推流信息</div>
+      <div id="rtmpInfoBox" class="result-box success"></div>
+    </div>
+    <div class="section-title">HTTP 响应</div>
+    <div class="tabs">
+      <div class="tab active" data-tab="headers">响应头</div>
+      <div class="tab" data-tab="body">响应体</div>
+    </div>
+    <div id="response-headers" class="result-box"></div>
+    <div id="response-body" class="result-box" style="display:none;"></div>
+  </div>
+</div>
+
+<!-- 日志 -->
+<div class="section-title">日志</div>
+<div id="logArea" class="log-area"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const logArea = $('logArea');
+
+function log(msg, type = '') {
+  const entry = document.createElement('div');
+  entry.className = 'log-entry' + (type ? ' ' + type : '');
+  entry.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  logArea.appendChild(entry);
+  logArea.scrollTop = logArea.scrollHeight;
+}
+
+// ========== URL 参数管理 ==========
+let urlParams = [];
+let importedHeaders = {}; // cURL 导入的原始 headers
+
+function getImportedSigningHeaders() {
+  const filtered = {};
+  const blocked = new Set(['content-length']);
+
+  Object.entries(importedHeaders).forEach(([key, value]) => {
+    const lowerKey = key.toLowerCase();
+    const shouldKeep = value != null
+      && value !== ''
+      && !blocked.has(lowerKey)
+      && !lowerKey.startsWith('bd-ticket-guard-');
+
+    if (shouldKeep) {
+      filtered[key] = value;
+    }
+  });
+
+  return filtered;
+}
+
+function getImportedGuardHeaders() {
+  const guardHeaders = {};
+
+  Object.entries(importedHeaders).forEach(([key, value]) => {
+    if (value == null || value === '') return;
+    if (key.toLowerCase().startsWith('bd-ticket-guard-')) {
+      guardHeaders[key] = value;
+    }
+  });
+
+  return guardHeaders;
+}
+
+function hasGuardHeaders(headers) {
+  return Object.keys(headers).some(key => key.toLowerCase().startsWith('bd-ticket-guard-'));
+}
+
+function getEffectiveRequestHeaders() {
+  const baseHeaders = Object.keys(lastPreparedRequestHeaders).length
+    ? lastPreparedRequestHeaders
+    : getImportedSigningHeaders();
+  const guardHeaders = Object.keys(lastSignedHeaders).length
+    ? lastSignedHeaders
+    : getImportedGuardHeaders();
+
+  return {
+    ...baseHeaders,
+    ...guardHeaders,
+    'Content-Type': $('contentType').value || 'application/x-www-form-urlencoded',
+    'Cookie': $('cookieInput').value.trim(),
+  };
+}
+
+function updateSendAvailability() {
+  const hasUrl = Boolean(buildFullUrl());
+  $('btnSend').disabled = !(hasUrl && bdmsInitialized);
+}
+
+function parseFormBody(body) {
+  const params = new URLSearchParams(body || '');
+  const map = {};
+  params.forEach((value, key) => {
+    map[key] = value;
+  });
+  return map;
+}
+
+function buildFormBody(fields) {
+  const params = new URLSearchParams();
+  Object.entries(fields).forEach(([key, value]) => {
+    if (value != null) {
+      params.set(key, String(value));
+    }
+  });
+  return params.toString();
+}
+
+function upsertFormField(body, key, value) {
+  const params = new URLSearchParams(body || '');
+  params.set(key, String(value));
+  return params.toString();
+}
+
+function isRoomCreateRequest(url) {
+  try {
+    return new URL(url).pathname === '/webcast/room/create/';
+  } catch {
+    return false;
+  }
+}
+
+function buildCreateInfoRequest(url, createBody) {
+  const parsedUrl = new URL(url);
+  parsedUrl.pathname = parsedUrl.pathname.replace('/room/create/', '/room/create_info/');
+
+  const createFields = parseFormBody(createBody);
+  const createInfoBody = buildFormBody({
+    enable_preview_stream: 1,
+    speed_test_info: '[]',
+    live_room_mode: 1,
+    orientation: createFields.orientation || '1',
+  });
+
+  return {
+    url: parsedUrl.toString(),
+    body: createInfoBody,
+  };
+}
+
+async function requestBdmsSignature({ url, cookies, method, body, contentType }) {
+  if (!bdmsInitialized) {
+    throw new Error('bdms SDK 未初始化');
+  }
+
+  const result = await window.bdticketAPI.bdmsSign({
+    url,
+    cookies,
+    method,
+    body: method === 'POST' ? body : null,
+    contentType,
+  });
+
+  if (!result.success) {
+    throw new Error(result.error || 'bdms 签名失败');
+  }
+
+  return result;
+}
+
+async function fetchFreshCreateInfoState({ createUrl, cookies, contentType, headers, createBody }) {
+  const createInfoRequest = buildCreateInfoRequest(createUrl, createBody);
+
+  const createInfoSignature = await requestBdmsSignature({
+    url: createInfoRequest.url,
+    cookies,
+    method: 'POST',
+    body: createInfoRequest.body,
+    contentType,
+  });
+
+  const createInfoResult = await window.bdticketAPI.sendSignedRequest({
+    url: createInfoSignature.signedUrl,
+    method: 'POST',
+    headers,
+    body: createInfoRequest.body,
+  });
+
+  if (createInfoResult.error) {
+    throw new Error(`create_info 失败: ${createInfoResult.error}`);
+  }
+
+  const createInfoJson = JSON.parse(createInfoResult.body || '{}');
+  const previewStream = createInfoJson?.data?.preview_stream || {};
+  const cover = createInfoJson?.data?.cover || {};
+  const preScheduleKey = previewStream.preschedule_key;
+
+  if (!preScheduleKey) {
+    throw new Error('create_info 响应缺少 preview_stream.preschedule_key');
+  }
+
+
+  return {
+    preScheduleKey,
+    coverUri: cover.uri || '',
+    rawResponse: createInfoJson,
+  };
+}
+
+function renderParams() {
+  const tbody = $('paramsBody');
+  tbody.innerHTML = '';
+  urlParams.forEach((p, i) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="chk"><input type="checkbox" ${p.enabled ? 'checked' : ''} data-idx="${i}" class="param-chk" /></td>
+      <td class="p-name"><input type="text" value="${esc(p.name)}" data-idx="${i}" class="param-name-input" /></td>
+      <td class="p-val"><input type="text" value="${esc(p.value)}" data-idx="${i}" class="param-val-input" /></td>`;
+    tbody.appendChild(tr);
+  });
+  tbody.querySelectorAll('.param-chk').forEach(el => {
+    el.addEventListener('change', () => { urlParams[el.dataset.idx].enabled = el.checked; });
+  });
+  tbody.querySelectorAll('.param-name-input').forEach(el => {
+    el.addEventListener('input', () => { urlParams[el.dataset.idx].name = el.value; });
+  });
+  tbody.querySelectorAll('.param-val-input').forEach(el => {
+    el.addEventListener('input', () => { urlParams[el.dataset.idx].value = el.value; });
+  });
+}
+
+function buildFullUrl() {
+  const base = $('baseUrlInput').value.trim();
+  const qs = urlParams.filter(p => p.enabled && p.name).map(p =>
+    `${encodeURIComponent(p.name)}=${encodeURIComponent(p.value)}`
+  ).join('&');
+  return qs ? base + '?' + qs : base;
+}
+
+function parseUrlToParams(url) {
+  try {
+    const u = new URL(url);
+    $('baseUrlInput').value = u.origin + u.pathname;
+    urlParams = [];
+    // 清理已有的签名参数，避免重复
+    const skipParams = new Set(['a_bogus', 'X-Bogus']);
+    u.searchParams.forEach((v, k) => {
+      if (!skipParams.has(k)) {
+        urlParams.push({ name: k, value: v, enabled: true });
+      } else {
+        log(`已过滤参数: ${k}`, 'warn');
+      }
+    });
+    renderParams();
+  } catch { log('URL 解析失败', 'error'); }
+}
+
+$('btnAddParam').addEventListener('click', () => {
+  urlParams.push({ name: '', value: '', enabled: true });
+  renderParams();
+});
+
+$('btnRemoveChecked').addEventListener('click', () => {
+  urlParams = urlParams.filter(p => !p.enabled || !p.name);
+  urlParams = urlParams.filter(p => p.name);
+  renderParams();
+});
+
+$('checkAll').addEventListener('change', (e) => {
+  urlParams.forEach((p) => {
+    p.enabled = e.target.checked;
+  });
+  renderParams();
+});
+
+// ========== cURL 解析器 ==========
+function parseCurl(cmd) {
+  const result = { url: '', method: '', cookies: '', headers: {}, body: '', contentType: '' };
+  let str = cmd.replace(/\\\r?\n/g, ' ').trim();
+  str = str.replace(/^curl\s+/, '');
+
+  const tokens = [];
+  let i = 0;
+  while (i < str.length) {
+    if (str[i] === ' ' || str[i] === '\t') { i++; continue; }
+    if (str[i] === "'") {
+      let end = str.indexOf("'", i + 1);
+      if (end === -1) end = str.length;
+      tokens.push(str.substring(i + 1, end));
+      i = end + 1;
+    } else if (str[i] === '"') {
+      let end = str.indexOf('"', i + 1);
+      if (end === -1) end = str.length;
+      tokens.push(str.substring(i + 1, end));
+      i = end + 1;
+    } else {
+      let end = i;
+      while (end < str.length && str[end] !== ' ' && str[end] !== '\t') end++;
+      tokens.push(str.substring(i, end));
+      i = end;
+    }
+  }
+
+  let j = 0;
+  while (j < tokens.length) {
+    const t = tokens[j];
+    if (t === '-X' || t === '--request') {
+      result.method = tokens[++j] || '';
+    } else if (t === '-H' || t === '--header') {
+      const hv = tokens[++j] || '';
+      const ci = hv.indexOf(':');
+      if (ci > 0) {
+        const key = hv.substring(0, ci).trim();
+        const val = hv.substring(ci + 1).trim();
+        if (key.toLowerCase() === 'cookie') {
+          result.cookies = val;
+        } else if (key.toLowerCase() === 'content-type') {
+          result.contentType = val;
+          result.headers[key] = val;
+        } else {
+          result.headers[key] = val;
+        }
+      }
+    } else if (t === '-b' || t === '--cookie') {
+      result.cookies = tokens[++j] || '';
+    } else if (t === '-d' || t === '--data' || t === '--data-raw' || t === '--data-binary' || t === '--data-urlencode') {
+      result.body = tokens[++j] || '';
+      if (!result.method) result.method = 'POST';
+    } else if (t === '-F' || t === '--form') {
+      result.body = (result.body ? result.body + '&' : '') + tokens[++j];
+      if (!result.method) result.method = 'POST';
+    } else if (t.startsWith('-')) {
+      // skip unknown flags
+    } else if (!result.url) {
+      result.url = t;
+    }
+    j++;
+  }
+
+  if (!result.method) result.method = result.body ? 'POST' : 'GET';
+  return result;
+}
+
+function importCurl() {
+  const raw = $('curlInput').value.trim();
+  if (!raw) { log('请粘贴 cURL 命令', 'error'); return; }
+
+  const parsed = parseCurl(raw);
+  log(`解析 cURL: ${parsed.method} ${parsed.url.substring(0, 80)}...`);
+
+  if (parsed.url) parseUrlToParams(parsed.url);
+  if (parsed.cookies) $('cookieInput').value = parsed.cookies;
+  if (parsed.method) $('methodSelect').value = parsed.method;
+  if (parsed.contentType) $('contentType').value = parsed.contentType;
+  if (parsed.body) $('postBody').value = parsed.body;
+
+  // 存储 cURL 导入的 headers（排除 Cookie 和 Content-Type，它们单独管理）
+  importedHeaders = { ...parsed.headers };
+  delete importedHeaders['Content-Type'];
+  delete importedHeaders['content-type'];
+
+  if (hasGuardHeaders(importedHeaders)) {
+    $('signResult').textContent = '已导入原始 bd-ticket-guard-* headers；可跳过 bdticket 重签，仅做 bdms 签名后直接发送。';
+    $('signResult').className = 'result-box success';
+  }
+
+  const parts = [];
+  if (parsed.url) parts.push('URL(' + urlParams.length + ' params)');
+  if (parsed.cookies) parts.push('Cookie');
+  if (parsed.body) parts.push('Body');
+  const hdrCount = Object.keys(parsed.headers).length;
+  if (hdrCount) parts.push(hdrCount + ' headers');
+
+  log(`已导入: ${parts.join(', ')}`, 'success');
+  $('curlImportDetails').open = false;
+  updateSendAvailability();
+}
+
+// ========== bdms SDK 加载与初始化 ==========
+let bdmsLoaded = false;
+let bdmsInitialized = false;
+
+async function loadBdmsSdk() {
+  $('btnLoadSdk').disabled = true;
+  $('sdkDot').className = 'sdk-dot yellow';
+  $('sdkStatusText').textContent = '加载中...';
+  try {
+    const info = await window.bdticketAPI.getBdmsUrl();
+    const cdnUrls = info.urls;
+    $('bdmsVersionText').textContent = info.version;
+
+    // 加载 bdms.js
+    let loaded = false;
+    for (const cdnUrl of cdnUrls) {
+      try {
+        await loadScript(cdnUrl);
+        loaded = true;
+        break;
+      } catch (e) {
+        log(`CDN 加载失败: ${cdnUrl} - ${e.message}`, 'warn');
+      }
+    }
+
+    if (!loaded) {
+      throw new Error('所有 CDN 均加载失败');
+    }
+
+    // 检查 _SdkGlueInit 是否已定义
+    bdmsLoaded = typeof window._SdkGlueInit === 'function' || typeof window.bdms !== 'undefined';
+
+    if (bdmsLoaded) {
+      // 初始化 bdms SDK
+      initBdms();
+    } else {
+      $('sdkDot').className = 'sdk-dot red';
+      $('sdkStatusText').textContent = '加载成功但 _SdkGlueInit 未定义';
+      log('bdms.js 加载成功但未定义 _SdkGlueInit 或 bdms', 'error');
+    }
+  } catch (e) {
+    $('sdkDot').className = 'sdk-dot red';
+    $('sdkStatusText').textContent = '加载失败';
+    log('bdms SDK 加载失败: ' + e.message, 'error');
+  }
+  $('btnLoadSdk').disabled = false;
+}
+
+function initBdms() {
+  try {
+    // 先调用 _SdkGlueInit（由 bdms.js 定义）
+    if (typeof window._SdkGlueInit === 'function') {
+      window._SdkGlueInit({
+        self: { aid: 2079, pageId: 40236 },
+        bdms: {
+          paths: { include: ['/webcast/*'] },
+          ddrt: 3,
+          aid: 2079,
+          pageId: 40236,
+        }
+      });
+    } else if (typeof window.bdms !== 'undefined') {
+      window.bdms.init({
+        aid: 2079,
+        paths: { include: ['/webcast/*'] },
+        ddrt: 3,
+        pageId: 40236,
+      });
+    }
+
+    bdmsInitialized = true;
+    $('sdkDot').className = 'sdk-dot green';
+    $('sdkStatusText').textContent = '已就绪';
+    $('btnBdmsSign').disabled = false;
+  } catch (e) {
+    $('sdkDot').className = 'sdk-dot red';
+    $('sdkStatusText').textContent = '初始化失败';
+    log('bdms 初始化失败: ' + e.message, 'error');
+  }
+}
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = src;
+    script.crossOrigin = 'anonymous';
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Script load error: ' + src));
+    document.head.appendChild(script);
+  });
+}
+
+// ========== 监听主进程的 fetch 触发 ==========
+window.bdticketAPI.onTriggerFetch(async (data) => {
+  const { url, cookies, method, body, contentType } = data;
+
+  try {
+    const fetchOptions = {
+      method: method || 'GET',
+      headers: {},
+      mode: 'cors',
+    };
+
+    if (cookies) {
+      fetchOptions.headers['Cookie'] = cookies;
+    }
+    if (contentType) {
+      fetchOptions.headers['Content-Type'] = contentType;
+    }
+    if (body && method === 'POST') {
+      fetchOptions.body = body;
+    }
+
+    // bdms SDK 应该会拦截这个 fetch 请求并添加 a_bogus
+    const response = await fetch(url, fetchOptions);
+    if (!response.ok) log(`[fetch] 响应状态: ${response.status}`, 'warn');
+
+    // 读取响应体（但我们主要关心请求被拦截后的 URL）
+    try {
+      const text = await response.text();
+    } catch {}
+  } catch (e) {
+    // webRequest 拦截器 cancel 后 fetch 会抛出 TypeError，属于预期行为
+    if (!e.message || !e.message.includes('Failed to fetch')) {
+      log(`[fetch] 请求失败: ${e.message}`, 'error');
+    }
+  }
+});
+
+// ========== 初始化状态检查 ==========
+async function checkStatus() {
+  try {
+    const status = await window.bdticketAPI.getStatus();
+    const el = $('initStatus');
+    if (status.moduleLoaded && status.initialized) {
+      el.textContent = '已就绪'; el.className = 'status ok';
+      $('btnSign').disabled = false;
+    } else if (status.moduleLoaded) {
+      el.textContent = '初始化中...'; el.className = 'status wait';
+    } else {
+      el.textContent = '模块加载失败'; el.className = 'status err';
+      log('bdticket 模块加载失败', 'error');
+    }
+    $('bdmsVersionText').textContent = status.bdmsVersion || '-';
+  } catch (e) {
+    $('initStatus').textContent = '错误'; $('initStatus').className = 'status err';
+    log('状态检查失败: ' + e.message, 'error');
+  }
+}
+
+// ========== bdms 签名（通过渲染进程 fetch + webRequest 捕获）==========
+async function doBdmsSign() {
+  const url = buildFullUrl();
+  const cookies = $('cookieInput').value.trim();
+  const method = $('methodSelect').value;
+  const postBody = $('postBody').value.trim();
+  const contentType = $('contentType').value;
+
+  if (!url) { log('请输入 URL', 'error'); return; }
+  if (!bdmsInitialized) { log('bdms SDK 未初始化', 'error'); return; }
+
+  $('btnBdmsSign').disabled = true;
+  $('abogusResult').textContent = '等待 bdms 签名...';
+  $('abogusResult').className = 'result-box';
+
+
+  try {
+    const result = await window.bdticketAPI.bdmsSign({
+      url,
+      cookies,
+      method,
+      body: method === 'POST' ? postBody : null,
+      contentType,
+    });
+
+    if (result.success) {
+      let html = '';
+      html += `<div class="header-row"><span class="hk" style="color:#7c4dff;">a_bogus</span><span class="hv">${escH(result.a_bogus)} <button onclick="copyText('${escAttr(result.a_bogus)}')">复制</button></span></div>`;
+
+      // 展示签名后的 URL 参数
+      const signedParams = result.signedParams || {};
+      Object.entries(signedParams).forEach(([k, v]) => {
+        if (k === 'a_bogus') return;
+        html += `<div class="header-row"><span class="hk">${escH(k)}</span><span class="hv">${escH(v)}</span></div>`;
+      });
+
+      $('abogusResult').innerHTML = html;
+      $('abogusResult').className = 'result-box success';
+
+      // 存储签名后的 URL 用于发送
+      window._lastBdmsSignedUrl = result.signedUrl;
+      window._lastBdmsSignedHeaders = result.signedHeaders;
+      updateSendAvailability();
+    } else {
+      $('abogusResult').textContent = '错误: ' + result.error;
+      $('abogusResult').className = 'result-box error';
+      log('bdms 签名失败: ' + result.error, 'error');
+      updateSendAvailability();
+    }
+  } catch (e) {
+    $('abogusResult').textContent = '异常: ' + e.message;
+    $('abogusResult').className = 'result-box error';
+    log('bdms 签名异常: ' + e.message, 'error');
+    updateSendAvailability();
+  }
+  $('btnBdmsSign').disabled = false;
+}
+
+// ========== bdticket 签名（guard headers）==========
+let lastSignedHeaders = {};
+let lastPreparedRequestHeaders = {};
+
+async function doSign() {
+  lastSignedHeaders = {};
+  const url = buildFullUrl();
+  const cookies = $('cookieInput').value.trim();
+  const method = $('methodSelect').value;
+
+  if (!url) { log('请输入 URL', 'error'); return; }
+
+  $('btnSign').disabled = true;
+  $('signResult').textContent = '签名中...';
+  $('signResult').className = 'result-box';
+  $('guardDecoded').textContent = '';
+
+  try {
+    const result = await window.bdticketAPI.signRequest({
+      url,
+      cookies,
+      method,
+      extraHeaders: getImportedSigningHeaders(),
+    });
+
+    if (result.success) {
+      lastSignedHeaders = { ...result.headers };
+      lastPreparedRequestHeaders = { ...(result.requestHeaders || {}) };
+
+      let headerHtml = '';
+      Object.entries(result.headers).forEach(([k, v]) => {
+        const copyBtn = `<button onclick="copyText('${escAttr(v)}')">复制</button>`;
+        headerHtml += `<div class="header-row"><span class="hk">${escH(k)}</span><span class="hv">${escH(String(v))} ${copyBtn}</span></div>`;
+      });
+      $('signResult').innerHTML = headerHtml || '(无额外 headers)';
+      $('signResult').className = 'result-box success';
+      $('signTime').textContent = result.elapsed ? `${result.elapsed}ms` : '';
+
+      const guardData = result.headers['bd-ticket-guard-client-data'];
+      if (guardData) {
+        try {
+          $('guardDecoded').textContent = JSON.stringify(JSON.parse(atob(guardData)), null, 2);
+        } catch { $('guardDecoded').textContent = '解码失败: ' + guardData; }
+      }
+      updateSendAvailability();
+    } else {
+      $('signResult').textContent = '错误: ' + result.error;
+      $('signResult').className = 'result-box error';
+      updateSendAvailability();
+    }
+  } catch (e) {
+    $('signResult').textContent = '异常: ' + e.message;
+    $('signResult').className = 'result-box error';
+    updateSendAvailability();
+  }
+  $('btnSign').disabled = false;
+}
+
+// ========== 发送签名请求 ==========
+async function doSend() {
+  const unsignedUrl = buildFullUrl();
+  const method = $('methodSelect').value;
+  const cookies = $('cookieInput').value.trim();
+  const contentType = $('contentType').value || 'application/x-www-form-urlencoded';
+  let postBody = $('postBody').value.trim();
+
+  if (!unsignedUrl) { log('请输入 URL', 'error'); return; }
+
+  $('btnSend').disabled = true;
+  $('responseSection').style.display = '';
+
+  try {
+    // Step 1: bdms 签名 (a_bogus)
+    await doBdmsSign();
+    if (!window._lastBdmsSignedUrl) {
+      log('bdms 签名失败，中止发送', 'error');
+      updateSendAvailability();
+      return;
+    }
+
+    // Step 2: bdticket 签名 (guard headers)
+    await doSign();
+    if (!hasGuardHeaders(lastSignedHeaders) && !hasGuardHeaders(importedHeaders)) {
+      log('bdticket 签名失败，中止发送', 'error');
+      updateSendAvailability();
+      return;
+    }
+
+    // Step 3: 发送
+    let url = window._lastBdmsSignedUrl;
+    let sendHeaders = getEffectiveRequestHeaders();
+
+    if (method === 'POST' && isRoomCreateRequest(unsignedUrl)) {
+      const freshState = await fetchFreshCreateInfoState({
+        createUrl: unsignedUrl,
+        cookies,
+        contentType,
+        headers: sendHeaders,
+        createBody: postBody,
+      });
+
+      postBody = upsertFormField(postBody, 'pre_schedule_key', freshState.preScheduleKey);
+      if (freshState.coverUri) {
+        postBody = upsertFormField(postBody, 'cover_uri', freshState.coverUri);
+      }
+      $('postBody').value = postBody;
+
+      const signedCreate = await requestBdmsSignature({
+        url: unsignedUrl,
+        cookies,
+        method,
+        body: postBody,
+        contentType,
+      });
+
+      url = signedCreate.signedUrl;
+      window._lastBdmsSignedUrl = signedCreate.signedUrl;
+      window._lastBdmsSignedHeaders = signedCreate.signedHeaders;
+
+      sendHeaders = getEffectiveRequestHeaders();
+    }
+
+    log('发送请求...');
+    const result = await window.bdticketAPI.sendSignedRequest({
+      url, method, headers: sendHeaders,
+      body: method === 'POST' && postBody ? postBody : null,
+    });
+
+    if (result.error) {
+      $('response-headers').textContent = '请求失败: ' + result.error;
+      $('response-headers').className = 'result-box error';
+    } else {
+      let headerStr = `HTTP ${result.statusCode} ${result.statusMessage}\n\n`;
+      Object.entries(result.headers).forEach(([k, v]) => { headerStr += `${k}: ${v}\n`; });
+      $('response-headers').textContent = headerStr;
+
+      let bodyText = result.body || '(空)';
+      let bodyJson = null;
+      try { bodyJson = JSON.parse(bodyText); bodyText = JSON.stringify(bodyJson, null, 2); } catch {}
+      $('response-body').textContent = bodyText;
+      log(`响应: ${result.statusCode}`, result.statusCode < 400 ? 'success' : 'error');
+
+      // 提取 RTMP 推流信息
+      displayRtmpInfo(bodyJson);
+    }
+  } catch (e) { log('发送异常: ' + e.message, 'error'); }
+  updateSendAvailability();
+}
+
+// ========== RTMP 推流信息展示 ==========
+function displayRtmpInfo(bodyJson) {
+  const section = $('rtmpInfoSection');
+  const box = $('rtmpInfoBox');
+  if (!bodyJson || !bodyJson.data?.stream_url?.rtmp_push_url) {
+    section.style.display = 'none';
+    return;
+  }
+  const rtmpUrl = bodyJson.data.stream_url.rtmp_push_url;
+  const lastSlash = rtmpUrl.lastIndexOf('/');
+  const url = lastSlash > 0 ? rtmpUrl.substring(0, lastSlash) : rtmpUrl;
+  const code = lastSlash > 0 ? rtmpUrl.substring(lastSlash + 1) : '';
+
+  let html = '';
+  html += `<div class="header-row"><span class="hk" style="color:var(--accent2);">URL</span><span class="hv">${escH(url)} <button onclick="copyText('${escAttr(url)}')">复制</button></span></div>`;
+  html += `<div class="header-row"><span class="hk" style="color:var(--accent2);">推流码</span><span class="hv">${escH(code)} <button onclick="copyText('${escAttr(code)}')">复制</button></span></div>`;
+  html += `<div class="header-row"><span class="hk" style="color:var(--text-dim);">完整地址</span><span class="hv">${escH(rtmpUrl)} <button onclick="copyText('${escAttr(rtmpUrl)}')">复制</button></span></div>`;
+  box.innerHTML = html;
+  section.style.display = '';
+  log('RTMP 推流地址已提取', 'success');
+}
+
+// ========== 复制 cURL ==========
+function copyCurl() {
+  const url = window._lastBdmsSignedUrl || buildFullUrl();
+  const method = $('methodSelect').value;
+  if (!url) { log('请输入 URL', 'error'); return; }
+
+  let curl = `curl -X ${method} '${url}'`;
+  const allHeaders = getEffectiveRequestHeaders();
+  Object.entries(allHeaders).forEach(([k, v]) => { curl += ` \\\n  -H '${k}: ${v}'`; });
+
+  const postBody = $('postBody').value.trim();
+  if (method === 'POST' && postBody) curl += ` \\\n  --data-raw '${postBody}'`;
+
+  navigator.clipboard.writeText(curl).then(() => log('cURL 已复制', 'success')).catch(() => log('复制失败', 'error'));
+}
+
+function copyText(text) {
+  navigator.clipboard.writeText(text).then(() => log('已复制', 'success')).catch(() => {});
+}
+
+function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function escH(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function escAttr(s) { return (s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
+
+// ========== Tab 切换 ==========
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach((t) => {
+      t.classList.remove('active');
+    });
+    tab.classList.add('active');
+    const target = tab.dataset.tab;
+    $('response-headers').style.display = target === 'headers' ? '' : 'none';
+    $('response-body').style.display = target === 'body' ? '' : 'none';
+  });
+});
+
+// ========== 事件绑定 ==========
+$('btnLoadSdk').addEventListener('click', loadBdmsSdk);
+$('btnBdmsSign').addEventListener('click', doBdmsSign);
+$('btnSign').addEventListener('click', doSign);
+$('btnSend').addEventListener('click', doSend);
+$('btnCopyCurl').addEventListener('click', copyCurl);
+$('btnImportCurl').addEventListener('click', importCurl);
+$('btnClear').addEventListener('click', () => {
+  urlParams = [];
+  renderParams();
+  $('baseUrlInput').value = '';
+  $('cookieInput').value = '';
+  $('postBody').value = '';
+  $('abogusResult').textContent = '等待 bdms 签名...';
+  $('abogusResult').className = 'result-box';
+  $('signResult').textContent = '等待 bdticket 签名...';
+  $('signResult').className = 'result-box';
+  $('guardDecoded').textContent = '等待签名...';
+  $('responseSection').style.display = 'none';
+  $('rtmpInfoSection').style.display = 'none';
+  lastSignedHeaders = {};
+  lastPreparedRequestHeaders = {};
+  importedHeaders = {};
+  window._lastBdmsSignedUrl = null;
+  window._lastBdmsSignedHeaders = null;
+  updateSendAvailability();
+  log('已清空');
+});
+
+// ========== 启动 ==========
+urlParams = [
+  { name: 'ac', value: 'wifi', enabled: true },
+  { name: 'app_name', value: 'webcast_mate', enabled: true },
+  { name: 'version_code', value: '560', enabled: true },
+  { name: 'device_platform', value: 'windows', enabled: true },
+  { name: 'webcast_sdk_version', value: '1520', enabled: true },
+  { name: 'resolution', value: '1920*1080', enabled: true },
+  { name: 'os_version', value: '10.0.22631', enabled: true },
+  { name: 'language', value: 'zh', enabled: true },
+  { name: 'aid', value: '2079', enabled: true },
+  { name: 'live_id', value: '1', enabled: true },
+  { name: 'channel', value: 'online', enabled: true },
+  { name: 'device_id', value: '', enabled: true },
+  { name: 'iid', value: '', enabled: true },
+  { name: 'extra_first_tag_id', value: '0', enabled: true },
+  { name: 'extra_second_tag_id', value: '0', enabled: true },
+  { name: 'extra_third_tag_id', value: '0', enabled: true },
+  { name: 'extra_encoder_core', value: 'nvenc', enabled: true },
+  { name: 'extra_codec_name', value: 'hevc_nvenc_ex', enabled: true },
+  { name: 'extra_codec_is_ex', value: '1', enabled: true },
+  { name: 'extra_use_265', value: '1', enabled: true },
+  { name: 'msToken', value: '', enabled: true },
+];
+renderParams();
+updateSendAvailability();
+checkStatus();
+loadBdmsSdk();
+</script>
+</body>
+</html>

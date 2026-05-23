@@ -1,0 +1,40 @@
+{
+  "name": "douyin-live-protocol",
+  "version": "1.0.0",
+  "description": "抖音直播伴侣开播协议研究工具",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "prebuild": "node scripts/obfuscate.js",
+    "build": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "36.4.0",
+    "electron-builder": "^26.8.1",
+    "javascript-obfuscator": "^5.4.3"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron"
+    ]
+  },
+  "build": {
+    "appId": "com.bdticket.room-create",
+    "productName": "开播协议研究工具",
+    "icon": "icon.ico",
+    "extends": null,
+    "files": [
+      "build-output/main.js",
+      "build-output/preload.js",
+      "build-output/public/**/*"
+    ],
+    "extraMetadata": {
+      "main": "build-output/main.js"
+    },
+    "win": {
+      "target": "portable",
+      "forceCodeSigning": false,
+      "icon": "icon.ico"
+    }
+  }
+}
